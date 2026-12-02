@@ -16,6 +16,9 @@ const MAX_FILE_SIZE_BYTES = 250 * 1024 * 1024; // 250 MB browser safety cap
 
 function collectBlobUrls(elements: PptxElement[], out: Set<string>) {
   for (const el of elements) {
+    if ('fill' in el && el.fill?.type === 'image' && el.fill.value?.blob?.startsWith('blob:')) {
+      out.add(el.fill.value.blob);
+    }
     if (el.type === 'image') {
       if (el.blob && el.blob.startsWith('blob:')) out.add(el.blob);
     } else if (el.type === 'video' || el.type === 'audio') {

@@ -32,12 +32,38 @@ function getVAlignJustify(vAlign?: string): string {
 
 function renderShapeSvgFill(
   shape: Shape,
-  gradId: string
+  gradId: string,
+  vbWidth: number,
+  vbHeight: number
 ): { fillAttr: string; defs: React.ReactNode } {
   const fill = shape.fill;
   if (!fill) return { fillAttr: 'none', defs: null };
   if (fill.type === 'color') {
     return { fillAttr: fill.value || 'none', defs: null };
+  }
+  if (fill.type === 'image') {
+    const src = fill.value.blob || fill.value.base64;
+    if (!src) return { fillAttr: 'none', defs: null };
+    return {
+      fillAttr: `url(#${gradId})`,
+      defs: (
+        <pattern
+          id={gradId}
+          patternUnits="userSpaceOnUse"
+          width={Math.max(vbWidth, 1)}
+          height={Math.max(vbHeight, 1)}
+        >
+          <image
+            href={src}
+            x={0}
+            y={0}
+            width={Math.max(vbWidth, 1)}
+            height={Math.max(vbHeight, 1)}
+            preserveAspectRatio="none"
+          />
+        </pattern>
+      ),
+    };
   }
   if (fill.type === 'gradient') {
     const { path, rot, colors } = fill.value;
@@ -116,11 +142,22 @@ const ShapeOrTextView: React.FC<{ el: Shape | Text }> = ({ el }) => {
         ? { borderRadius: '10px' }
         : {};
 
-  const { fillAttr, defs } = isShape ? renderShapeSvgFill(el, gradId) : { fillAttr: 'none', defs: null };
+  const vbWidth = Math.max(isShape && el.pathViewBox ? el.pathViewBox.width : el.width, 1);
+  const vbHeight = Math.max(isShape && el.pathViewBox ? el.pathViewBox.height : el.height, 1);
+  const vbX = isShape && el.pathViewBox ? el.pathViewBox.x : 0;
+  const vbY = isShape && el.pathViewBox ? el.pathViewBox.y : 0;
+  const isZeroDimLine = isShape && (el.width === 0 || el.height === 0);
 
-  const vb = isShape && el.pathViewBox
-    ? `${el.pathViewBox.x} ${el.pathViewBox.y} ${el.pathViewBox.width} ${el.pathViewBox.height}`
-    : `0 0 ${Math.max(el.width, 1)} ${Math.max(el.height, 1)}`;
+  const { fillAttr, defs } = isShape
+    ? renderShapeSvgFill(el, gradId, vbWidth, vbHeight)
+    : { fillAttr: 'none', defs: null };
+
+  const vb = `${vbX} ${vbY} ${vbWidth} ${vbHeight}`;
+  const headMarkerId = `${gradId}_head`;
+  const tailMarkerId = `${gradId}_tail`;
+  const hasHeadArrow = isShape && el.headEnd?.type && el.headEnd.type !== 'none';
+  const hasTailArrow = isShape && el.tailEnd?.type && el.tailEnd.type !== 'none';
+  const strokeColor = el.borderWidth > 0 ? el.borderColor : 'none';
 
   return (
     <div
@@ -137,15 +174,48 @@ const ShapeOrTextView: React.FC<{ el: Shape | Text }> = ({ el }) => {
           width="100%"
           height="100%"
           viewBox={vb}
-          preserveAspectRatio="none"
+          preserveAspectRatio={isZeroDimLine ? 'xMinYMin meet' : 'none'}
           className="absolute inset-0 overflow-visible pointer-events-none"
         >
-          {defs && <defs>{defs}</defs>}
+          {(defs || hasHeadArrow || hasTailArrow) && (
+            <defs>
+              {defs}
+              {hasHeadArrow && (
+                <marker
+                  id={headMarkerId}
+                  viewBox="0 0 10 10"
+                  refX="2"
+                  refY="5"
+                  markerWidth="5"
+                  markerHeight="5"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill={el.borderColor || '#000'} />
+                </marker>
+              )}
+              {hasTailArrow && (
+                <marker
+                  id={tailMarkerId}
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="5"
+                  markerHeight="5"
+                  orient="auto"
+                >
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill={el.borderColor || '#000'} />
+                </marker>
+              )}
+            </defs>
+          )}
           <path
             d={el.path}
             fill={el.strokeOnly ? 'none' : fillAttr}
-            stroke={el.borderWidth > 0 ? el.borderColor : 'none'}
+            stroke={strokeColor}
             strokeWidth={el.borderWidth || 0}
+            strokeLinecap="round"
+            markerStart={hasHeadArrow ? `url(#${headMarkerId})` : undefined}
+            markerEnd={hasTailArrow ? `url(#${tailMarkerId})` : undefined}
             strokeDasharray={
               el.borderStrokeDasharray && el.borderStrokeDasharray !== '0'
                 ? el.borderStrokeDasharray
@@ -210,8 +280,8 @@ export const SlideElementRenderer: React.FC<SlideElementRendererProps> = ({
     position: 'absolute',
     left: `${element.left}px`,
     top: `${element.top}px`,
-    width: `${element.width}px`,
-    height: `${element.height}px`,
+    width: `${Math.max(element.width, 2)}px`,
+    height: `${Math.max(element.height, 2)}px`,
     zIndex: element.order,
     transform: getTransform(
       'rotate' in element ? element.rotate : undefined,
