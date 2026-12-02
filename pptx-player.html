@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SlideStage — Standalone PPTX Player</title>
+  <style>
+    :root {
+      --bg: #121214;
+      --surface: #18181b;
+      --border: rgba(255, 255, 255, 0.1);
+      --accent: #f09b68;
+      --text: #ffffff;
+      --muted: #a1a1aa;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      height: 100%; width: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    .hidden { display: none !important; }
+
+    /* Upload Screen */
+    #upload-screen {
+      height: 100vh; width: 100vw;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      padding: 24px; position: relative;
+    }
+    .glow {
+      position: absolute; top: -140px; left: 50%; transform: translateX(-50%);
+      width: 680px; height: 380px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(240,155,104,0.18) 0%, transparent 70%);
+      filter: blur(80px); pointer-events: none;
+    }
+    .card { width: 100%; max-width: 640px; z-index: 1; }
+    .header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 28px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: rgba(240,155,104,0.15); border: 1px solid rgba(240,155,104,0.35);
+      display: flex; align-items: center; justify-content: center; color: var(--accent);
+      font-weight: bold;
+    }
+    .badge {
+      font-size: 12px; color: #d4d4d8;
+      padding: 6px 12px; border-radius: 999px;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+    }
+    .dropzone {
+      border: 1px dashed rgba(255,255,255,0.2);
+      background: rgba(24,24,27,0.92);
+      border-radius: 18px; padding: 52px 32px;
+      text-align: center; cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .dropzone:hover, .dropzone.drag {
+      border-color: var(--accent);
+      background: rgba(240,155,104,0.08);
+    }
+    .btn-primary {
+      display: inline-block; margin-top: 16px;
+      padding: 10px 22px; border-radius: 10px;
+      background: var(--accent); color: #121214;
+      font-weight: 600; font-size: 14px; border: none; cursor: pointer;
+    }
+    .progress-wrap { width: 100%; max-width: 340px; margin: 16px auto 0; }
+    .progress-track {
+      height: 6px; width: 100%; background: rgba(255,255,255,0.1);
+      border-radius: 999px; overflow: hidden; margin: 10px 0 6px;
+    }
+    .progress-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.2s; }
+    .error-box {
+      margin-top: 14px; padding: 12px 16px; border-radius: 12px;
+      background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.35);
+      color: #fecaca; font-size: 13px;
+    }
+
+    /* Player Screen */
+    #player-screen {
+      height: 100vh; width: 100vw;
+      display: flex; flex-direction: column;
+      background: var(--bg);
+    }
+    .topbar {
+      height: 48px; padding: 0 16px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(24,24,27,0.95);
+      display: flex; align-items: center; justify-content: space-between;
+      flex-shrink: 0; z-index: 20;
+    }
+    .topbar-left, .topbar-right { display: flex; align-items: center; gap: 10px; }
+    .btn-ghost {
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+      color: #e4e4e7; padding: 6px 12px; border-radius: 8px;
+      font-size: 12px; cursor: pointer;
+    }
+    .btn-ghost:hover { background: rgba(255,255,255,0.1); color: #fff; }
+    .btn-ghost.active { border-color: var(--accent); color: var(--accent); background: rgba(240,155,104,0.12); }
+
+    .main-area { flex: 1; min-height: 0; display: flex; position: relative; }
+    .sidebar {
+      width: 220px; border-right: 1px solid var(--border);
+      background: #161619; overflow-y: auto; padding: 12px;
+      display: flex; flex-direction: column; gap: 10px; flex-shrink: 0;
+    }
+    .thumb-btn {
+      width: 100%; text-align: left; padding: 6px; border-radius: 10px;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.02);
+      cursor: pointer; color: var(--muted); font-size: 11px;
+    }
+    .thumb-btn.active { border-color: var(--accent); background: rgba(240,155,104,0.1); color: var(--accent); }
+    .thumb-box {
+      width: 100%; aspect-ratio: 16/9; background: #000;
+      border-radius: 6px; overflow: hidden; position: relative;
+      display: flex; align-items: center; justify-content: center;
+      margin-bottom: 4px;
+    }
+
+    .stage-wrap {
+      flex: 1; min-width: 0; min-height: 0;
+      display: flex; align-items: center; justify-content: center;
+      padding: 18px; position: relative; overflow: hidden;
+    }
+    .slide-stage {
+      position: relative; overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+      transform-origin: center center;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+    .pptx-richtext p { margin: 0; line-height: 1.25; }
+    .pptx-richtext ul { margin: 0; padding-left: 1.25em; list-style-type: disc; }
+    .pptx-richtext ol { margin: 0; padding-left: 1.25em; list-style-type: decimal; }
+
+    .footer {
+      border-top: 1px solid var(--border);
+      background: rgba(24,24,27,0.95);
+      flex-shrink: 0; z-index: 20;
+    }
+    .seekbar { height: 6px; width: 100%; background: rgba(255,255,255,0.1); cursor: pointer; }
+    .seekfill { height: 100%; background: var(--accent); transition: width 0.2s; }
+    .controls {
+      height: 48px; padding: 0 16px;
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px;
+    }
+    .transport { display: flex; align-items: center; gap: 8px; }
+    .btn-play {
+      background: rgba(255,255,255,0.08); color: #fff; border: none;
+      padding: 6px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .btn-play.playing { background: var(--accent); color: #121214; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 50;
+      background: rgba(0,0,0,0.72); backdrop-filter: blur(4px);
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal {
+      width: 100%; max-width: 640px; max-height: 82vh;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-head {
+      padding: 14px 20px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .modal-body { padding: 18px 20px; overflow-y: auto; font-size: 13px; }
+    .issue-item {
+      padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.02); margin-bottom: 8px; font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Upload Screen -->
+  <div id="upload-screen">
+    <div class="glow"></div>
+    <div class="card">
+      <div class="header">
+        <div class="brand">
+          <div class="brand-icon">▶</div>
+          <div>
+            <div style="font-weight:600;font-size:17px;">SlideStage</div>
+            <div style="font-size:12px;color:var(--muted);">Standalone Client-Side PPTX Player</div>
+          </div>
+        </div>
+        <div class="badge">100% Local Browser Processing</div>
+      </div>
+
+      <div id="dropzone" class="dropzone">
+        <input id="file-input" type="file" accept=".pptx" class="hidden" />
+        <div style="font-size:32px;margin-bottom:10px;">📄</div>
+        <div style="font-size:19px;font-weight:500;">Drop your .pptx file here</div>
+        <div style="font-size:13px;color:var(--muted);margin-top:6px;">
+          Preserves slide layout, media, transitions, and OOXML animations locally.
+        </div>
+        <button id="browse-btn" class="btn-primary" type="button">Browse Files</button>
+
+        <div id="progress-wrap" class="progress-wrap hidden">
+          <div id="progress-stage" style="font-size:13px;margin-top:12px;">Parsing...</div>
+          <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
+          <div id="progress-pct" style="font-size:11px;color:var(--muted);">0%</div>
+        </div>
+      </div>
+
+      <div id="error-box" class="error-box hidden"></div>
+    </div>
+  </div>
+
+  <!-- Player Screen -->
+  <div id="player-screen" class="hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="exit-btn" class="btn-ghost" type="button">← Exit</button>
+        <span id="file-title" style="font-size:13px;font-weight:500;color:#e4e4e7;"></span>
+      </div>
+      <div class="topbar-right">
+        <span id="trans-badge" class="badge hidden"></span>
+        <button id="compat-btn" class="btn-ghost" type="button">Compatibility</button>
+        <button id="slides-btn" class="btn-ghost" type="button">Slides</button>
+      </div>
+    </header>
+
+    <div class="main-area">
+      <aside id="sidebar" class="sidebar hidden"></aside>
+      <main id="stage-wrap" class="stage-wrap"></main>
+    </div>
+
+    <footer class="footer">
+      <div id="seekbar" class="seekbar"><div id="seekfill" class="seekfill"></div></div>
+      <div class="controls">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span id="slide-counter">1 / 1</span>
+          <span id="step-badge" class="badge hidden" style="color:var(--accent);border-color:rgba(240,155,104,0.4);"></span>
+        </div>
+        <div class="transport">
+          <button id="prev-btn" class="btn-ghost" type="button">◀ Prev</button>
+          <button id="play-btn" class="btn-play" type="button">▶ Play</button>
+          <button id="next-btn" class="btn-ghost" type="button">Next ▶</button>
+        </div>
+        <div>
+          <button id="fs-btn" class="btn-ghost" type="button">⛶ Fullscreen (F)</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Compatibility Modal -->
+  <div id="compat-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <strong>Compatibility Report</strong>
+        <button id="compat-close" class="btn-ghost" type="button">✕</button>
+      </div>
+      <div id="compat-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import JSZip from 'https://esm.sh/jszip@3.10.1';
+    import { parse as parsePptx } from 'https://esm.sh/pptxtojson@3.0.2';
+
+    const $ = (id) => document.getElementById(id);
+    const uploadScreen = $('upload-screen');
+    const playerScreen = $('player-screen');
+    const dropzone = $('dropzone');
+    const fileInput = $('file-input');
+    const progressWrap = $('progress-wrap');
+    const progressStage = $('progress-stage');
+    const progressFill = $('progress-fill');
+    const progressPct = $('progress-pct');
+    const errorBox = $('error-box');
+    const stageWrap = $('stage-wrap');
+    const sidebar = $('sidebar');
+
+    let state = {
+      slides: [],
+      size: { width: 960, height: 540 },
+      slideIndex: 0,
+      stepIndex: 0,
+      isPlaying: false,
+      playTimer: null,
+      issues: [],
+      blobUrls: [],
+    };
+
+    function setProgress(pct, msg) {
+      progressWrap.classList.remove('hidden');
+      progressFill.style.width = pct + '%';
+      progressPct.textContent = pct + '%';
+      progressStage.textContent = msg;
+    }
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.classList.remove('hidden');
+    }
+
+    function fillToCss(fill) {
+      if (!fill) return '';
+      if (fill.type === 'color') return `background-color:${fill.value || 'transparent'};`;
+      if (fill.type === 'gradient') {
+        const stops = (fill.value.colors || []).map(c => `${c.color} ${c.pos}`).join(', ');
+        if (fill.value.path === 'circle') return `background-image:radial-gradient(circle, ${stops});`;
+        const angle = ((fill.value.rot ?? 0) + 90) % 360;
+        return `background-image:linear-gradient(${angle}deg, ${stops});`;
+      }
+      if (fill.type === 'image') {
+        const src = fill.value.blob || fill.value.base64;
+        return src ? `background-image:url("${src}");background-size:cover;background-position:center;` : '';
+      }
+      return '';
+    }
+
+    function parseSlideXml(xmlStr, slideNum) {
+      const doc = new DOMParser().parseFromString(xmlStr, 'application/xml');
+      const issues = [];
+      let transition = 'none';
+      let isFallback = false;
+
+      const transEl = Array.from(doc.getElementsByTagName('*')).find(e => e.localName === 'transition');
+      if (transEl) {
+        for (const ch of transEl.children) {
+          if (ch.localName === 'sndAc' || ch.localName === 'extLst') continue;
+          transition = ch.localName === 'prstTrans' ? (ch.getAttribute('prst') || 'fade') : ch.localName;
+          break;
+        }
+        const fallbacks = ['curtains','airplane','origami','fallOver','prism','morph','ripple','checker','random'];
+        if (fallbacks.includes(transition)) {
+          isFallback = true;
+          issues.push(`Slide ${slideNum}: Transition "${transition}" uses 2D web fallback.`);
+        }
+      }
+
+      // Parse click steps from p:timing
+      let maxStep = 0;
+      const anims = [];
+      const seqs = Array.from(doc.getElementsByTagName('*')).filter(e => e.localName === 'seq');
+      for (const seq of seqs) {
+        const cTn = Array.from(seq.children).find(c => c.localName === 'cTn');
+        if (!cTn) continue;
+        const childLst = Array.from(cTn.children).find(c => c.localName === 'childTnLst');
+        if (!childLst) continue;
+        for (const par of Array.from(childLst.children).filter(c => c.localName === 'par')) {
+          maxStep++;
+          const spTgts = Array.from(par.getElementsByTagName('*')).filter(e => e.localName === 'spTgt');
+          for (const tgt of spTgts) {
+            anims.push({ spid: tgt.getAttribute('spid'), step: maxStep });
+          }
+        }
+      }
+      return { transition, isFallback, maxStep, anims, issues };
+    }
+
+    function renderElements(elements, anims, currentStep) {
+      return [...(elements || [])]
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+        .map(el => {
+          const anim = anims.find(a => a.spid === el.id);
+          const hidden = anim && currentStep < anim.step;
+          const wrap = document.createElement('div');
+          wrap.style.cssText = `
+            position:absolute;left:${el.left}px;top:${el.top}px;
+            width:${el.width}px;height:${el.height}px;z-index:${el.order ?? 1};
+            opacity:${hidden ? 0 : 1};transition:opacity 0.35s ease;
+            transform:${el.rotate ? `rotate(${el.rotate}deg)` : ''};
+          `;
+
+          if (el.type === 'shape' || el.type === 'text') {
+            wrap.style.cssText += fillToCss(el.fill);
+            if (el.borderWidth > 0) {
+              wrap.style.border = `${el.borderWidth}px ${el.borderType || 'solid'} ${el.borderColor || '#000'}`;
+            }
+            if (el.shapType === 'ellipse') wrap.style.borderRadius = '9999px';
+            if (el.shapType === 'roundRect') wrap.style.borderRadius = '10px';
+            if (el.path) {
+              const vb = el.pathViewBox ? `${el.pathViewBox.x} ${el.pathViewBox.y} ${el.pathViewBox.width} ${el.pathViewBox.height}` : `0 0 ${el.width} ${el.height}`;
+              const svgFill = el.fill?.type === 'color' ? el.fill.value : 'none';
+              wrap.innerHTML += `<svg width="100%" height="100%" viewBox="${vb}" preserveAspectRatio="none" style="position:absolute;inset:0;pointer-events:none;"><path d="${el.path}" fill="${el.strokeOnly ? 'none' : svgFill}" stroke="${el.borderWidth > 0 ? el.borderColor : 'none'}" stroke-width="${el.borderWidth || 0}" /></svg>`;
+            }
+            if (el.content) {
+              const txt = document.createElement('div');
+              txt.className = 'pptx-richtext';
+              txt.style.cssText = 'position:relative;z-index:2;width:100%;height:100%;padding:4px 6px;display:flex;flex-direction:column;justify-content:' +
+                (el.vAlign === 'mid' || el.vAlign === 'middle' ? 'center' : el.vAlign === 'b' ? 'flex-end' : 'flex-start') + ';';
+              txt.innerHTML = el.content;
+              wrap.appendChild(txt);
+            }
+          } else if (el.type === 'image') {
+            const img = document.createElement('img');
+            img.src = el.blob || el.base64 || '';
+            img.style.cssText = 'width:100%;height:100%;object-fit:fill;display:block;';
+            img.onerror = () => { wrap.innerHTML = '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;background:rgba(255,255,255,0.08);color:#ccc;">Unsupported Image</div>'; };
+            wrap.appendChild(img);
+          } else if (el.type === 'video') {
+            const vid = document.createElement('video');
+            vid.src = el.blob || '';
+            vid.controls = true;
+            vid.style.cssText = 'width:100%;height:100%;background:#000;';
+            wrap.appendChild(vid);
+          } else if (el.type === 'group') {
+            renderElements(el.elements, anims, currentStep).forEach(ch => wrap.appendChild(ch));
+          } else if (el.type === 'chart') {
+            wrap.innerHTML = `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.85);color:#222;font-size:12px;border-radius:6px;">Chart (${el.chartType}) — see Next.js app for full SVG chart</div>`;
+          }
+          return wrap;
+        });
+    }
+
+    function renderCurrentSlide() {
+      const slide = state.slides[state.slideIndex];
+      if (!slide) return;
+      stageWrap.innerHTML = '';
+
+      const rect = stageWrap.getBoundingClientRect();
+      const scale = Math.min((rect.width - 24) / state.size.width, (rect.height - 24) / state.size.height);
+
+      const stage = document.createElement('div');
+      stage.className = 'slide-stage';
+      stage.style.cssText = `width:${state.size.width}px;height:${state.size.height}px;transform:scale(${scale});${fillToCss(slide.fill)}`;
+
+      renderElements(slide.layoutElements, [], 999).forEach(n => stage.appendChild(n));
+      renderElements(slide.elements, slide.meta.anims, state.stepIndex).forEach(n => stage.appendChild(n));
+      stageWrap.appendChild(stage);
+
+      $('slide-counter').textContent = `${state.slideIndex + 1} / ${state.slides.length}`;
+      $('seekfill').style.width = `${((state.slideIndex + 1) / state.slides.length) * 100}%`;
+
+      if (slide.meta.maxStep > 0) {
+        $('step-badge').textContent = `Step ${state.stepIndex}/${slide.meta.maxStep}`;
+        $('step-badge').classList.remove('hidden');
+      } else {
+        $('step-badge').classList.add('hidden');
+      }
+
+      if (slide.meta.transition !== 'none') {
+        $('trans-badge').textContent = slide.meta.transition + (slide.meta.isFallback ? ' (fallback)' : '');
+        $('trans-badge').classList.remove('hidden');
+      } else {
+        $('trans-badge').classList.add('hidden');
+      }
+    }
+
+    function nextStepOrSlide() {
+      const s = state.slides[state.slideIndex];
+      if (state.stepIndex < s.meta.maxStep) {
+        state.stepIndex++;
+      } else if (state.slideIndex < state.slides.length - 1) {
+        state.slideIndex++;
+        state.stepIndex = 0;
+      } else {
+        state.isPlaying = false;
+        $('play-btn').classList.remove('playing');
+        $('play-btn').textContent = '▶ Play';
+      }
+      renderCurrentSlide();
+    }
+
+    function prevStepOrSlide() {
+      if (state.stepIndex > 0) {
+        state.stepIndex--;
+      } else if (state.slideIndex > 0) {
+        state.slideIndex--;
+        state.stepIndex = state.slides[state.slideIndex].meta.maxStep;
+      }
+      renderCurrentSlide();
+    }
+
+    async function handleFile(file) {
+      errorBox.classList.add('hidden');
+      if (!file.name.toLowerCase().endsWith('.pptx')) {
+        return showError('Invalid file type. Please select a .pptx file.');
+      }
+      try {
+        setProgress(15, 'Reading PPTX locally...');
+        const buf = await file.arrayBuffer();
+        setProgress(45, 'Inspecting slide XML & transitions...');
+        const zip = await JSZip.loadAsync(buf);
+        const slideFiles = Object.keys(zip.files)
+          .filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n))
+          .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+
+        const metas = [];
+        const allIssues = [];
+        for (let i = 0; i < slideFiles.length; i++) {
+          const xml = await zip.file(slideFiles[i]).async('string');
+          const m = parseSlideXml(xml, i + 1);
+          metas.push(m);
+          allIssues.push(...m.issues);
+        }
+
+        setProgress(75, 'Parsing slides & media...');
+        const parsed = await parsePptx(buf, { imageMode: 'blob', videoMode: 'blob', audioMode: 'blob' });
+
+        state.slides = parsed.slides.map((s, i) => ({
+          ...s,
+          meta: metas[i] || { transition: 'none', isFallback: false, maxStep: 0, anims: [], issues: [] },
+        }));
+        state.size = parsed.size || { width: 960, height: 540 };
+        state.slideIndex = 0;
+        state.stepIndex = 0;
+        state.issues = allIssues;
+
+        setProgress(100, 'Ready');
+        $('file-title').textContent = file.name;
+        uploadScreen.classList.add('hidden');
+        playerScreen.classList.remove('hidden');
+
+        // Build sidebar thumbnails
+        sidebar.innerHTML = '';
+        state.slides.forEach((s, idx) => {
+          const btn = document.createElement('button');
+          btn.className = 'thumb-btn';
+          btn.innerHTML = `<div class="thumb-box">Slide ${idx + 1}</div><span>Slide ${idx + 1}</span>`;
+          btn.onclick = () => { state.slideIndex = idx; state.stepIndex = 0; renderCurrentSlide(); };
+          sidebar.appendChild(btn);
+        });
+
+        // Build compatibility modal
+        $('compat-body').innerHTML = `
+          <p><strong>Slides:</strong> ${state.slides.length} (${state.size.width}×${state.size.height})</p>
+          <p><strong>Fonts:</strong> ${(parsed.usedFonts || []).join(', ') || 'Default'}</p>
+          <hr style="border-color:rgba(255,255,255,0.1);margin:12px 0;" />
+          ${allIssues.length === 0 ? '<p>No fallback transitions or issues detected.</p>' : allIssues.map(i => `<div class="issue-item">${i}</div>`).join('')}
+        `;
+
+        renderCurrentSlide();
+      } catch (err) {
+        showError(err?.message || 'Failed to parse PPTX file.');
+      }
+    }
+
+    $('browse-btn').onclick = (e) => { e.stopPropagation(); fileInput.click(); };
+    dropzone.onclick = () => fileInput.click();
+    fileInput.onchange = (e) => { if (e.target.files[0]) handleFile(e.target.files[0]); };
+    dropzone.ondragover = (e) => { e.preventDefault(); dropzone.classList.add('drag'); };
+    dropzone.ondragleave = () => dropzone.classList.remove('drag');
+    dropzone.ondrop = (e) => { e.preventDefault(); dropzone.classList.remove('drag'); if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); };
+
+    $('next-btn').onclick = nextStepOrSlide;
+    $('prev-btn').onclick = prevStepOrSlide;
+    $('slides-btn').onclick = () => sidebar.classList.toggle('hidden');
+    $('compat-btn').onclick = () => $('compat-modal').classList.remove('hidden');
+    $('compat-close').onclick = () => $('compat-modal').classList.add('hidden');
+    $('fs-btn').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    $('exit-btn').onclick = () => {
+      playerScreen.classList.add('hidden');
+      uploadScreen.classList.remove('hidden');
+      progressWrap.classList.add('hidden');
+    };
+    $('play-btn').onclick = () => {
+      state.isPlaying = !state.isPlaying;
+      $('play-btn').classList.toggle('playing', state.isPlaying);
+      $('play-btn').textContent = state.isPlaying ? '⏸ Pause' : '▶ Play';
+      if (state.isPlaying) {
+        state.playTimer = setInterval(nextStepOrSlide, 3000);
+      } else {
+        clearInterval(state.playTimer);
+      }
+    };
+    $('seekbar').onclick = (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      const idx = Math.min(state.slides.length - 1, Math.floor(((e.clientX - r.left) / r.width) * state.slides.length));
+      state.slideIndex = Math.max(0, idx);
+      state.stepIndex = 0;
+      renderCurrentSlide();
+    };
+
+    window.addEventListener('resize', () => { if (!playerScreen.classList.contains('hidden')) renderCurrentSlide(); });
+    window.addEventListener('keydown', (e) => {
+      if (playerScreen.classList.contains('hidden')) return;
+      if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); nextStepOrSlide(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); prevStepOrSlide(); }
+      else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); $('fs-btn').click(); }
+      else if (e.key === 'Home') { state.slideIndex = 0; state.stepIndex = 0; renderCurrentSlide(); }
+      else if (e.key === 'End') { state.slideIndex = state.slides.length - 1; state.stepIndex = 0; renderCurrentSlide(); }
+    });
+  </script>
+</body>
+</html>

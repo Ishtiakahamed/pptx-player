@@ -1,36 +1,53 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SlideStage — Custom PPTX Presentation Player
 
-## Getting Started
+A production-ready, client-side PowerPoint (`.pptx`) presentation player built with **Next.js App Router**, **TypeScript**, **Tailwind CSS**, **JSZip**, **pptxtojson**, **Framer Motion**, and **Lucide Icons**.
 
-First, run the development server:
+## Features
+
+- **100% Client-Side Processing**: Drag-and-drop or browse `.pptx` files (up to 250 MB). Files are parsed locally in the browser and never uploaded to third-party servers.
+- **High-Fidelity Slide Rendering**: Preserves native slide dimensions, aspect ratio, backgrounds (solid, linear/radial gradients, images), SVG/preset shapes, rich text, tables, charts, images, videos, audio, and grouped elements.
+- **OOXML Animation & Transition Engine**:
+  - Directly inspects `ppt/slides/slide*.xml` and `ppt/slides/_rels/slide*.xml.rels` via `JSZip`.
+  - Parses `<p:timing>` (`p:seq`, `p:par`, `p:cTn`, `p:animEffect`, `p:animMotion`, `p:animRot`, `p:animScale`, `p:set`, `p:video`, `p:audio`) and `<p:transition>`.
+  - Supports click-triggered animation sequences (`onClick`), `withPrevious`, `afterPrevious`, delays, and durations.
+  - Advances click-triggered animation steps before moving to the next slide.
+- **Honest Compatibility Report**: Never silently discards unsupported elements or fakes unsupported effects. Surfaces native vs. fallback transitions, unsupported presets, fonts, and legacy media formats (e.g. `.wdp`, `.emf`) in an in-app Compatibility Modal.
+- **Custom Dark Presentation Interface**:
+  - Dark charcoal (`#121214`) with `#F09B68` orange accents.
+  - Fullscreen toggle (`F`), Play/Pause autoplay, interactive progress bar, lazy-rendered slide overview thumbnails, and keyboard navigation (`ArrowRight`, `Space`, `ArrowLeft`, `Home`, `End`, `Escape`).
+
+## Local Development
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Production Build
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run build
+npm run start
+```
 
-## Learn More
+## Vercel Deployment Guide
 
-To learn more about Next.js, take a look at the following resources:
+This application is 100% client-side with zero native server binaries or API keys required.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Push this repository to GitHub, GitLab, or Bitbucket.
+2. Import the project in the [Vercel Dashboard](https://vercel.com/new).
+3. Keep the default **Next.js** framework preset (`npm run build`).
+4. No environment variables are required.
+5. Click **Deploy**. The `/` route is statically prerendered and all PPTX parsing executes in the visitor's browser.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Project Structure
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `src/app/page.tsx` — Root entry managing upload state, presentation lifecycle, and object URL cleanup.
+- `src/lib/pptx/pptxLoader.ts` — File validation, progress reporting, `pptxtojson` parsing, and `JSZip` XML inspection orchestration.
+- `src/lib/pptx/xmlInspector.ts` — `JSZip` inspector for `slide*.xml`, `_rels`, media validation, and unsupported OOXML elements.
+- `src/lib/pptx/animationParser.ts` — OOXML `<p:timing>` and `<p:transition>` parser.
+- `src/components/renderer/` — Proportional `SlideRenderer`, `SlideElementRenderer`, `AnimatedElementWrapper`, and `ChartRenderer`.
+- `src/components/PresentationPlayer.tsx` — Presentation stage, keyboard shortcuts, thumbnail sidebar, and transport controls.
+- `src/components/CompatibilityModal.tsx` — Detailed compatibility report modal.

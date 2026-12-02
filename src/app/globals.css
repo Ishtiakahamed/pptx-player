@@ -1,8 +1,9 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #121214;
+  --foreground: #ffffff;
+  --accent: #F09B68;
 }
 
 @theme inline {
@@ -12,15 +13,33 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html,
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  margin: 0;
+  padding: 0;
+}
+
+/* Preserve PowerPoint rich-text paragraph and list formatting inside slides */
+.pptx-richtext p {
+  margin: 0;
+  line-height: 1.25;
+}
+
+.pptx-richtext ul {
+  margin: 0;
+  padding-left: 1.25em;
+  list-style-type: disc;
+}
+
+.pptx-richtext ol {
+  margin: 0;
+  padding-left: 1.25em;
+  list-style-type: decimal;
+}
+
+.pptx-richtext li {
+  margin: 0.1em 0;
 }
