@@ -7,9 +7,9 @@ import {
 } from '@/components/VideoPresentationPlayer';
 
 const PRESENTATION_VIDEO: VideoSource = {
-  kind: 'gdrive',
+  kind: 'native',
   title: '',
-  src: 'https://drive.google.com/file/d/1S73CgPKqHS7Px3d3UYB1P1OrJKEIA69G/preview',
+  src: '/api/video',
   externalUrl:
     'https://drive.google.com/file/d/1S73CgPKqHS7Px3d3UYB1P1OrJKEIA69G/view?usp=sharing',
 };

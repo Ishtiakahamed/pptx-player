@@ -45,11 +45,10 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [isImmersive, setIsImmersive] = useState(false);
   const [isPortrait, setIsPortrait] = useState(false);
-  const [isFrameLoaded, setIsFrameLoaded] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(true);
   const [boxSize, setBoxSize] = useState<{
     width: number;
     height: number;
-    rotateLandscape: boolean;
   } | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -59,7 +58,7 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
 
   const isFullscreenActive = isNativeFullscreen || isImmersive;
 
-  // Measure stage with ResizeObserver so video fits cleanly in portrait & landscape
+  // Measure stage with ResizeObserver so 16:9 fits cleanly in portrait & landscape
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -71,37 +70,15 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       const portrait = window.innerHeight > window.innerWidth;
       setIsPortrait(portrait);
 
-      // If user pressed Fullscreen and device stayed in portrait (e.g. iOS),
-      // rotate the 16:9 stage 90deg so it fills the full vertical phone screen.
-      if (isFullscreenActive && portrait) {
-        const longSide = rect.height;
-        const shortSide = rect.width;
-        const fitW = Math.min(longSide, (shortSide * 16) / 9);
-        const fitH = (fitW * 9) / 16;
-        setBoxSize({
-          width: Math.floor(fitW),
-          height: Math.floor(fitH),
-          rotateLandscape: true,
-        });
-        return;
-      }
-
       const pad = isFullscreenActive ? 0 : window.innerWidth < 640 ? 8 : 24;
       const availW = Math.max(rect.width - pad, 160);
       const availH = Math.max(rect.height - pad, 90);
-
-      // In mobile portrait (non-fullscreen) for Drive iframe, give extra vertical room
-      // so Drive's top/bottom bars don't squeeze the 16:9 video frame.
-      const targetRatio =
-        !isFullscreenActive && portrait && video.kind === 'gdrive' ? 16 / 10.5 : 16 / 9;
-
-      const fitW = Math.min(availW, availH * targetRatio);
-      const fitH = fitW / targetRatio;
+      const fitW = Math.min(availW, (availH * 16) / 9);
+      const fitH = (fitW * 9) / 16;
 
       setBoxSize({
         width: Math.floor(fitW),
         height: Math.floor(fitH),
-        rotateLandscape: false,
       });
     };
 
@@ -115,11 +92,14 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       window.removeEventListener('orientationchange', updateLayout);
       window.removeEventListener('resize', updateLayout);
     };
-  }, [isFullscreenActive, video.kind]);
+  }, [isFullscreenActive]);
 
   const toggleFullscreen = useCallback(async () => {
     const container = containerRef.current as (HTMLDivElement & {
       webkitRequestFullscreen?: () => Promise<void> | void;
+    }) | null;
+    const vid = videoRef.current as (HTMLVideoElement & {
+      webkitEnterFullscreen?: () => void;
     }) | null;
     const doc = document as Document & {
       webkitFullscreenElement?: Element | null;
@@ -147,44 +127,30 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       return;
     }
 
-    // Native video element fullscreen if using native <video>
-    if (video.kind === 'native') {
-      const vid = videoRef.current as (HTMLVideoElement & {
-        webkitRequestFullscreen?: () => Promise<void> | void;
-        webkitEnterFullscreen?: () => void;
-      }) | null;
-      try {
-        if (vid?.requestFullscreen) {
-          await vid.requestFullscreen();
-        } else if (vid?.webkitRequestFullscreen) {
-          await vid.webkitRequestFullscreen();
-        } else if (vid?.webkitEnterFullscreen) {
+    try {
+      if (container?.requestFullscreen) {
+        await container.requestFullscreen();
+      } else if (container?.webkitRequestFullscreen) {
+        await container.webkitRequestFullscreen();
+      } else if (video.kind === 'native' && vid?.webkitEnterFullscreen) {
+        // iOS Safari native <video> fullscreen
+        vid.webkitEnterFullscreen();
+        return;
+      } else {
+        setIsImmersive(true);
+        return;
+      }
+    } catch {
+      if (video.kind === 'native' && vid?.webkitEnterFullscreen) {
+        try {
           vid.webkitEnterFullscreen();
           return;
-        } else {
-          setIsImmersive(true);
-          return;
+        } catch {
+          // fall through
         }
-      } catch {
-        setIsImmersive(true);
-        return;
       }
-    } else {
-      // Request native fullscreen on outer container (hides Chrome address bar on Android)
-      // and lock landscape orientation if supported; fall back to immersive CSS mode on iOS.
-      try {
-        if (container?.requestFullscreen) {
-          await container.requestFullscreen();
-        } else if (container?.webkitRequestFullscreen) {
-          await container.webkitRequestFullscreen();
-        } else {
-          setIsImmersive(true);
-          return;
-        }
-      } catch {
-        setIsImmersive(true);
-        return;
-      }
+      setIsImmersive(true);
+      return;
     }
 
     try {
@@ -195,7 +161,7 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
         await orientation.lock('landscape');
       }
     } catch {
-      // Orientation lock unsupported (e.g. desktop or iOS); layout handles portrait gracefully
+      // Orientation lock not supported on desktop/iOS
     }
   }, [isImmersive, video.kind]);
 
@@ -237,6 +203,7 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
   }, []);
 
   const handleStartPresentation = useCallback(() => {
+    setIsBuffering(true);
     setHasStarted(true);
   }, []);
 
@@ -276,10 +243,6 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
   ]);
 
   const progressPct = duration > 0 ? (currentTime / duration) * 100 : 0;
-  const gdrivePlaySrc =
-    video.kind === 'gdrive'
-      ? `${video.src}${video.src.includes('?') ? '&' : '?'}autoplay=1`
-      : video.src;
 
   return (
     <div
@@ -360,13 +323,11 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
               ? {
                   width: `${boxSize.width}px`,
                   height: `${boxSize.height}px`,
-                  transform: boxSize.rotateLandscape ? 'rotate(90deg)' : undefined,
-                  transformOrigin: 'center center',
                 }
               : {
                   width: isFullscreenActive
                     ? 'min(100%, calc(100dvh * 16 / 9))'
-                    : 'min(100%, calc((100dvh - 64px) * 16 / 9))',
+                    : 'min(100%, calc((100dvh - 110px) * 16 / 9))',
                   aspectRatio: '16 / 9',
                 }
           }
@@ -395,42 +356,50 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
                 </span>
               </div>
             </button>
-          ) : video.kind === 'gdrive' ? (
+          ) : (
             <>
-              {!isFrameLoaded && (
-                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#161619] text-neutral-300">
-                  <div className="w-8 h-8 rounded-full border-2 border-white/15 border-t-[#F09B68] animate-spin" />
-                  <span className="text-xs text-neutral-400">
-                    Loading video player...
-                  </span>
+              {isBuffering && (
+                <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/50 text-neutral-200">
+                  <div className="w-8 h-8 rounded-full border-2 border-white/20 border-t-[#F09B68] animate-spin" />
+                  <span className="text-xs text-neutral-300">Loading video...</span>
                 </div>
               )}
-              <iframe
-                src={gdrivePlaySrc}
-                title={video.title || 'Presentation Video'}
-                onLoad={() => setIsFrameLoaded(true)}
-                className="w-full h-full border-0"
-                allow="autoplay; fullscreen; encrypted-media"
-                allowFullScreen
-              />
+
+              {video.kind === 'gdrive' ? (
+                <iframe
+                  src={`${video.src}${video.src.includes('?') ? '&' : '?'}autoplay=1`}
+                  title={video.title || 'Presentation Video'}
+                  onLoad={() => setIsBuffering(false)}
+                  className="w-full h-full border-0"
+                  allow="autoplay; fullscreen; encrypted-media"
+                  allowFullScreen
+                />
+              ) : (
+                <video
+                  ref={videoRef}
+                  src={video.src}
+                  playsInline
+                  autoPlay
+                  preload="auto"
+                  onClick={togglePlay}
+                  onCanPlay={() => setIsBuffering(false)}
+                  onWaiting={() => setIsBuffering(true)}
+                  onPlaying={() => {
+                    setIsBuffering(false);
+                    setIsPlaying(true);
+                  }}
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => setIsPlaying(false)}
+                  onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+                  onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+                  className="w-full h-full object-contain bg-black cursor-pointer"
+                />
+              )}
             </>
-          ) : (
-            <video
-              ref={videoRef}
-              src={video.src}
-              playsInline
-              autoPlay
-              onClick={togglePlay}
-              onPlay={() => setIsPlaying(true)}
-              onPause={() => setIsPlaying(false)}
-              onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-              onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
-              className="w-full h-full object-contain bg-black cursor-pointer"
-            />
           )}
         </div>
 
-        {/* Extra mobile portrait helper bar (hidden in landscape, desktop, and fullscreen) */}
+        {/* Mobile Portrait Helper Bar (hidden in landscape, desktop, and fullscreen) */}
         {isPortrait && !isFullscreenActive && (
           <div className="mt-4 px-4 flex flex-col items-center gap-2.5 text-center sm:hidden">
             <div className="flex items-center gap-1.5 text-xs text-neutral-400">
@@ -454,27 +423,16 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
                 <Maximize2 className="w-3.5 h-3.5 text-[#F09B68]" />
                 <span>Fullscreen</span>
               </button>
-              {video.externalUrl && (
-                <a
-                  href={video.externalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/15 bg-white/[0.05] text-xs font-medium text-white"
-                >
-                  <ExternalLink className="w-3.5 h-3.5 text-[#F09B68]" />
-                  <span>Drive App</span>
-                </a>
-              )}
             </div>
           </div>
         )}
       </main>
 
       {/* Bottom Controls for Native Video */}
-      {video.kind === 'native' && hasStarted && !isFullscreenActive && (
+      {video.kind === 'native' && hasStarted && (
         <footer className="border-t border-white/10 bg-[#18181B]/95 backdrop-blur-md shrink-0 z-20">
           <div
-            className="w-full h-1.5 bg-white/10 cursor-pointer"
+            className="w-full h-2 bg-white/10 cursor-pointer"
             onClick={(e) => {
               const el = videoRef.current;
               if (!el || !duration) return;
@@ -525,18 +483,29 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
               </button>
             </div>
 
-            <button
-              onClick={() => {
-                const speeds = [1, 1.25, 1.5, 0.75];
-                const next = speeds[(speeds.indexOf(playbackRate) + 1) % speeds.length];
-                setPlaybackRate(next);
-                if (videoRef.current) videoRef.current.playbackRate = next;
-              }}
-              className="px-2.5 py-1 rounded-md border border-white/10 bg-white/[0.04] hover:bg-white/10 text-neutral-200 tabular-nums"
-              title="Playback speed"
-            >
-              {playbackRate}x
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  const speeds = [1, 1.25, 1.5, 0.75];
+                  const next = speeds[(speeds.indexOf(playbackRate) + 1) % speeds.length];
+                  setPlaybackRate(next);
+                  if (videoRef.current) videoRef.current.playbackRate = next;
+                }}
+                className="px-2.5 py-1 rounded-md border border-white/10 bg-white/[0.04] hover:bg-white/10 text-neutral-200 tabular-nums"
+                title="Playback speed"
+              >
+                {playbackRate}x
+              </button>
+              {isFullscreenActive && (
+                <button
+                  onClick={toggleFullscreen}
+                  className="p-1.5 rounded-md border border-white/10 bg-white/[0.04] hover:bg-white/10 text-[#F09B68]"
+                  title="Exit fullscreen"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </footer>
       )}
