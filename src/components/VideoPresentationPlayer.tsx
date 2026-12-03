@@ -92,9 +92,6 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
   }, [isFullscreenActive]);
 
   const toggleFullscreen = useCallback(async () => {
-    const el = containerRef.current as (HTMLDivElement & {
-      webkitRequestFullscreen?: () => Promise<void> | void;
-    }) | null;
     const doc = document as Document & {
       webkitFullscreenElement?: Element | null;
       webkitExitFullscreen?: () => Promise<void> | void;
@@ -121,14 +118,28 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       return;
     }
 
-    // Attempt native Fullscreen API first (Android Chrome, Desktop)
+    // For Google Drive iframes, use immersive full-viewport mode so we never
+    // trap the cross-origin Drive player inside a parent fullscreenElement
+    // (which breaks Drive's own bottom-right fullscreen/exit button).
+    if (video.kind === 'gdrive') {
+      setIsImmersive(true);
+      return;
+    }
+
+    const vid = videoRef.current as (HTMLVideoElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+      webkitEnterFullscreen?: () => void;
+    }) | null;
+
     try {
-      if (el?.requestFullscreen) {
-        await el.requestFullscreen();
-      } else if (el?.webkitRequestFullscreen) {
-        await el.webkitRequestFullscreen();
+      if (vid?.requestFullscreen) {
+        await vid.requestFullscreen();
+      } else if (vid?.webkitRequestFullscreen) {
+        await vid.webkitRequestFullscreen();
+      } else if (vid?.webkitEnterFullscreen) {
+        vid.webkitEnterFullscreen();
+        return;
       } else {
-        // iOS Safari fallback: immersive full-viewport mode
         setIsImmersive(true);
         return;
       }
@@ -137,13 +148,12 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
         lock?: (type: string) => Promise<void>;
       };
       if (orientation?.lock) {
-        orientation.lock('landscape').catch(() => {});
+        orientation.lock('landscape').catch(() => { });
       }
     } catch {
-      // Fallback for iPhone / restricted webviews
       setIsImmersive(true);
     }
-  }, [isImmersive]);
+  }, [isImmersive, video.kind]);
 
   useEffect(() => {
     const doc = document as Document & { webkitFullscreenElement?: Element | null };
@@ -170,7 +180,7 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
     const el = videoRef.current;
     if (!el) return;
     if (el.paused) {
-      el.play().catch(() => {});
+      el.play().catch(() => { });
     } else {
       el.pause();
     }
@@ -230,11 +240,10 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
   return (
     <div
       ref={containerRef}
-      className={`${
-        isFullscreenActive
-          ? 'fixed inset-0 z-50 h-dvh w-screen bg-black'
-          : 'h-dvh w-screen bg-[#121214]'
-      } text-white flex flex-col overflow-hidden select-none`}
+      className={`${isFullscreenActive
+        ? 'fixed inset-0 z-50 h-dvh w-screen bg-black'
+        : 'h-dvh w-screen bg-[#121214]'
+        } text-white flex flex-col overflow-hidden select-none`}
     >
       {/* Top Bar (hidden during fullscreen to give video 100% screen space) */}
       {!isFullscreenActive && (
@@ -291,25 +300,23 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       {/* Main Stage */}
       <main
         ref={stageRef}
-        className={`flex-1 min-h-0 w-full flex flex-col items-center justify-center overflow-hidden ${
-          isFullscreenActive ? 'bg-black p-0' : 'bg-[#121214] p-1 sm:p-3'
-        }`}
+        className={`flex-1 min-h-0 w-full flex flex-col items-center justify-center overflow-hidden ${isFullscreenActive ? 'bg-black p-0' : 'bg-[#121214] p-1 sm:p-3'
+          }`}
       >
         <div
-          className={`relative overflow-hidden shrink-0 ${
-            isFullscreenActive
-              ? 'bg-black rounded-none border-0'
-              : 'rounded-xl border border-white/10 bg-[#161619] shadow-2xl'
-          }`}
+          className={`relative overflow-hidden shrink-0 ${isFullscreenActive
+            ? 'bg-black rounded-none border-0'
+            : 'rounded-xl border border-white/10 bg-[#161619] shadow-2xl'
+            }`}
           style={
             boxSize
               ? { width: `${boxSize.width}px`, height: `${boxSize.height}px` }
               : {
-                  width: isFullscreenActive
-                    ? 'min(100%, calc(100dvh * 16 / 9))'
-                    : 'min(100%, calc((100dvh - 64px) * 16 / 9))',
-                  aspectRatio: '16 / 9',
-                }
+                width: isFullscreenActive
+                  ? 'min(100%, calc(100dvh * 16 / 9))'
+                  : 'min(100%, calc((100dvh - 64px) * 16 / 9))',
+                aspectRatio: '16 / 9',
+              }
           }
         >
           {!hasStarted ? (
