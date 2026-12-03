@@ -46,7 +46,11 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
   const [isImmersive, setIsImmersive] = useState(false);
   const [isPortrait, setIsPortrait] = useState(false);
   const [isFrameLoaded, setIsFrameLoaded] = useState(false);
-  const [boxSize, setBoxSize] = useState<{ width: number; height: number } | null>(null);
+  const [boxSize, setBoxSize] = useState<{
+    width: number;
+    height: number;
+    rotateLandscape: boolean;
+  } | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -55,7 +59,7 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
 
   const isFullscreenActive = isNativeFullscreen || isImmersive;
 
-  // Measure stage with ResizeObserver so 16:9 fits perfectly in portrait & landscape
+  // Measure stage with ResizeObserver so video fits cleanly in portrait & landscape
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -67,15 +71,37 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       const portrait = window.innerHeight > window.innerWidth;
       setIsPortrait(portrait);
 
+      // If user pressed Fullscreen and device stayed in portrait (e.g. iOS),
+      // rotate the 16:9 stage 90deg so it fills the full vertical phone screen.
+      if (isFullscreenActive && portrait) {
+        const longSide = rect.height;
+        const shortSide = rect.width;
+        const fitW = Math.min(longSide, (shortSide * 16) / 9);
+        const fitH = (fitW * 9) / 16;
+        setBoxSize({
+          width: Math.floor(fitW),
+          height: Math.floor(fitH),
+          rotateLandscape: true,
+        });
+        return;
+      }
+
       const pad = isFullscreenActive ? 0 : window.innerWidth < 640 ? 8 : 24;
       const availW = Math.max(rect.width - pad, 160);
       const availH = Math.max(rect.height - pad, 90);
-      const fitW = Math.min(availW, (availH * 16) / 9);
-      const fitH = (fitW * 9) / 16;
+
+      // In mobile portrait (non-fullscreen) for Drive iframe, give extra vertical room
+      // so Drive's top/bottom bars don't squeeze the 16:9 video frame.
+      const targetRatio =
+        !isFullscreenActive && portrait && video.kind === 'gdrive' ? 16 / 10.5 : 16 / 9;
+
+      const fitW = Math.min(availW, availH * targetRatio);
+      const fitH = fitW / targetRatio;
 
       setBoxSize({
         width: Math.floor(fitW),
         height: Math.floor(fitH),
+        rotateLandscape: false,
       });
     };
 
@@ -89,9 +115,12 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       window.removeEventListener('orientationchange', updateLayout);
       window.removeEventListener('resize', updateLayout);
     };
-  }, [isFullscreenActive]);
+  }, [isFullscreenActive, video.kind]);
 
   const toggleFullscreen = useCallback(async () => {
+    const container = containerRef.current as (HTMLDivElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    }) | null;
     const doc = document as Document & {
       webkitFullscreenElement?: Element | null;
       webkitExitFullscreen?: () => Promise<void> | void;
@@ -118,40 +147,55 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       return;
     }
 
-    // For Google Drive iframes, use immersive full-viewport mode so we never
-    // trap the cross-origin Drive player inside a parent fullscreenElement
-    // (which breaks Drive's own bottom-right fullscreen/exit button).
-    if (video.kind === 'gdrive') {
-      setIsImmersive(true);
-      return;
-    }
-
-    const vid = videoRef.current as (HTMLVideoElement & {
-      webkitRequestFullscreen?: () => Promise<void> | void;
-      webkitEnterFullscreen?: () => void;
-    }) | null;
-
-    try {
-      if (vid?.requestFullscreen) {
-        await vid.requestFullscreen();
-      } else if (vid?.webkitRequestFullscreen) {
-        await vid.webkitRequestFullscreen();
-      } else if (vid?.webkitEnterFullscreen) {
-        vid.webkitEnterFullscreen();
-        return;
-      } else {
+    // Native video element fullscreen if using native <video>
+    if (video.kind === 'native') {
+      const vid = videoRef.current as (HTMLVideoElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+        webkitEnterFullscreen?: () => void;
+      }) | null;
+      try {
+        if (vid?.requestFullscreen) {
+          await vid.requestFullscreen();
+        } else if (vid?.webkitRequestFullscreen) {
+          await vid.webkitRequestFullscreen();
+        } else if (vid?.webkitEnterFullscreen) {
+          vid.webkitEnterFullscreen();
+          return;
+        } else {
+          setIsImmersive(true);
+          return;
+        }
+      } catch {
         setIsImmersive(true);
         return;
       }
+    } else {
+      // Request native fullscreen on outer container (hides Chrome address bar on Android)
+      // and lock landscape orientation if supported; fall back to immersive CSS mode on iOS.
+      try {
+        if (container?.requestFullscreen) {
+          await container.requestFullscreen();
+        } else if (container?.webkitRequestFullscreen) {
+          await container.webkitRequestFullscreen();
+        } else {
+          setIsImmersive(true);
+          return;
+        }
+      } catch {
+        setIsImmersive(true);
+        return;
+      }
+    }
 
+    try {
       const orientation = screen.orientation as ScreenOrientation & {
         lock?: (type: string) => Promise<void>;
       };
       if (orientation?.lock) {
-        orientation.lock('landscape').catch(() => { });
+        await orientation.lock('landscape');
       }
     } catch {
-      setIsImmersive(true);
+      // Orientation lock unsupported (e.g. desktop or iOS); layout handles portrait gracefully
     }
   }, [isImmersive, video.kind]);
 
@@ -180,7 +224,7 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
     const el = videoRef.current;
     if (!el) return;
     if (el.paused) {
-      el.play().catch(() => { });
+      el.play().catch(() => {});
     } else {
       el.pause();
     }
@@ -240,12 +284,13 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
   return (
     <div
       ref={containerRef}
-      className={`${isFullscreenActive
-        ? 'fixed inset-0 z-50 h-dvh w-screen bg-black'
-        : 'h-dvh w-screen bg-[#121214]'
-        } text-white flex flex-col overflow-hidden select-none`}
+      className={`${
+        isFullscreenActive
+          ? 'fixed inset-0 z-50 h-dvh w-screen bg-black'
+          : 'h-dvh w-screen bg-[#121214]'
+      } text-white flex flex-col overflow-hidden select-none`}
     >
-      {/* Top Bar (hidden during fullscreen to give video 100% screen space) */}
+      {/* Top Bar (hidden during fullscreen) */}
       {!isFullscreenActive && (
         <header className="h-11 sm:h-12 px-3 sm:px-4 border-b border-white/10 bg-[#18181B]/95 backdrop-blur-md flex items-center justify-between shrink-0 z-20">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -289,7 +334,7 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       {isFullscreenActive && (
         <button
           onClick={toggleFullscreen}
-          className="fixed top-3 right-3 z-50 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 border border-white/20 text-xs font-medium text-white backdrop-blur-md hover:bg-black/90 transition-colors"
+          className="fixed top-3 right-3 z-50 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/80 border border-white/25 text-xs font-medium text-white backdrop-blur-md hover:bg-black transition-colors shadow-lg"
           aria-label="Exit fullscreen"
         >
           <Minimize2 className="w-3.5 h-3.5 text-[#F09B68]" />
@@ -300,23 +345,30 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       {/* Main Stage */}
       <main
         ref={stageRef}
-        className={`flex-1 min-h-0 w-full flex flex-col items-center justify-center overflow-hidden ${isFullscreenActive ? 'bg-black p-0' : 'bg-[#121214] p-1 sm:p-3'
-          }`}
+        className={`flex-1 min-h-0 w-full flex flex-col items-center justify-center overflow-hidden ${
+          isFullscreenActive ? 'bg-black p-0' : 'bg-[#121214] p-1 sm:p-3'
+        }`}
       >
         <div
-          className={`relative overflow-hidden shrink-0 ${isFullscreenActive
-            ? 'bg-black rounded-none border-0'
-            : 'rounded-xl border border-white/10 bg-[#161619] shadow-2xl'
-            }`}
+          className={`relative overflow-hidden shrink-0 ${
+            isFullscreenActive
+              ? 'bg-black rounded-none border-0'
+              : 'rounded-xl border border-white/10 bg-[#161619] shadow-2xl'
+          }`}
           style={
             boxSize
-              ? { width: `${boxSize.width}px`, height: `${boxSize.height}px` }
+              ? {
+                  width: `${boxSize.width}px`,
+                  height: `${boxSize.height}px`,
+                  transform: boxSize.rotateLandscape ? 'rotate(90deg)' : undefined,
+                  transformOrigin: 'center center',
+                }
               : {
-                width: isFullscreenActive
-                  ? 'min(100%, calc(100dvh * 16 / 9))'
-                  : 'min(100%, calc((100dvh - 64px) * 16 / 9))',
-                aspectRatio: '16 / 9',
-              }
+                  width: isFullscreenActive
+                    ? 'min(100%, calc(100dvh * 16 / 9))'
+                    : 'min(100%, calc((100dvh - 64px) * 16 / 9))',
+                  aspectRatio: '16 / 9',
+                }
           }
         >
           {!hasStarted ? (
