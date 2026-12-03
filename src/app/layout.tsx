@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Animsted TE — Presentation Player",
+  title: "Presentation Player",
   description:
     "Presentation video player optimized for desktop and mobile portrait/landscape viewing.",
 };

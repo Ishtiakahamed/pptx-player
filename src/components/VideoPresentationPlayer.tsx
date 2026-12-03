@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ExternalLink,
-  Film,
   LogOut,
   Maximize2,
   Minimize2,
@@ -242,21 +241,14 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
         <header className="h-11 sm:h-12 px-3 sm:px-4 border-b border-white/10 bg-[#18181B]/95 backdrop-blur-md flex items-center justify-between shrink-0 z-20">
           <div className="flex items-center gap-2.5 min-w-0">
             {onExit && (
-              <>
-                <button
-                  onClick={onExit}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-neutral-300 hover:text-white hover:bg-white/10 transition-colors"
-                >
-                  <LogOut className="w-3.5 h-3.5 text-[#F09B68]" />
-                  <span>Exit</span>
-                </button>
-                <div className="h-4 w-px bg-white/10" />
-              </>
+              <button
+                onClick={onExit}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-neutral-300 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5 text-[#F09B68]" />
+                <span>Exit</span>
+              </button>
             )}
-            <span className="w-2 h-2 rounded-full bg-[#F09B68] shrink-0" />
-            <span className="text-xs sm:text-sm font-medium text-neutral-100 truncate">
-              {video.title}
-            </span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -334,22 +326,12 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
                 }}
               />
 
-              <div className="relative z-10 flex flex-col items-center gap-3 sm:gap-4">
-                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#F09B68] text-[#121214] flex items-center justify-center shadow-lg shadow-[#F09B68]/25 group-hover:scale-105 transition-transform">
-                  <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-[#121214] ml-0.5" />
+              <div className="relative z-10 flex flex-col items-center gap-4">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#F09B68] text-[#121214] flex items-center justify-center shadow-lg shadow-[#F09B68]/25 group-hover:scale-105 transition-transform">
+                  <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-[#121214] ml-0.5" />
                 </div>
 
-                <div>
-                  <div className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-[#F09B68] font-semibold mb-1">
-                    <Film className="w-3.5 h-3.5" />
-                    <span>Presentation Ready</span>
-                  </div>
-                  <h1 className="text-base sm:text-xl font-semibold text-white">
-                    {video.title}
-                  </h1>
-                </div>
-
-                <span className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/[0.08] border border-white/15 text-xs sm:text-sm font-medium text-white group-hover:bg-[#F09B68] group-hover:text-[#121214] group-hover:border-[#F09B68] transition-colors">
+                <span className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/[0.08] border border-white/15 text-xs sm:text-sm font-medium text-white group-hover:bg-[#F09B68] group-hover:text-[#121214] group-hover:border-[#F09B68] transition-colors">
                   Tap to Play Video
                 </span>
               </div>
@@ -366,7 +348,7 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
               )}
               <iframe
                 src={gdrivePlaySrc}
-                title={video.title}
+                title={video.title || 'Presentation Video'}
                 onLoad={() => setIsFrameLoaded(true)}
                 className="w-full h-full border-0"
                 allow="autoplay; fullscreen; encrypted-media"
