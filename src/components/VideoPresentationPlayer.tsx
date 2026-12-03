@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Smartphone,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -37,29 +38,88 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
   onExit,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isPortrait, setIsPortrait] = useState(false);
+  const [boxSize, setBoxSize] = useState<{ width: number; height: number } | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
 
+  // Measure stage with ResizeObserver so 16:9 fits perfectly in portrait & landscape
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+
+    const updateLayout = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const portrait = window.innerHeight > window.innerWidth;
+      setIsPortrait(portrait);
+
+      const pad = window.innerWidth < 640 ? 8 : 24;
+      const availW = Math.max(rect.width - pad, 160);
+      const availH = Math.max(rect.height - pad, 90);
+      const fitW = Math.min(availW, (availH * 16) / 9);
+      const fitH = (fitW * 9) / 16;
+
+      setBoxSize({
+        width: Math.floor(fitW),
+        height: Math.floor(fitH),
+      });
+    };
+
+    updateLayout();
+    const observer = new ResizeObserver(updateLayout);
+    observer.observe(el);
+    window.addEventListener('orientationchange', updateLayout);
+    window.addEventListener('resize', updateLayout);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('orientationchange', updateLayout);
+      window.removeEventListener('resize', updateLayout);
+    };
+  }, []);
+
   const toggleFullscreen = useCallback(async () => {
     try {
       if (!document.fullscreenElement) {
         await containerRef.current?.requestFullscreen();
+        // On supported mobile browsers (e.g. Android Chrome), try rotating to landscape
+        const orientation = screen.orientation as ScreenOrientation & {
+          lock?: (type: string) => Promise<void>;
+        };
+        if (orientation?.lock) {
+          orientation.lock('landscape').catch(() => {});
+        }
       } else {
         await document.exitFullscreen();
+        if (screen.orientation?.unlock) {
+          screen.orientation.unlock();
+        }
       }
     } catch {
-      // Ignore fullscreen denial
+      // iOS Safari or browser policy may restrict fullscreen API on non-video elements
     }
   }, []);
 
   useEffect(() => {
-    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFs = () => {
+      const fs = Boolean(document.fullscreenElement);
+      setIsFullscreen(fs);
+      if (!fs && screen.orientation?.unlock) {
+        try {
+          screen.orientation.unlock();
+        } catch {
+          // Ignore
+        }
+      }
+    };
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
@@ -107,11 +167,11 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
   return (
     <div
       ref={containerRef}
-      className="h-screen w-screen bg-[#121214] text-white flex flex-col overflow-hidden select-none"
+      className="h-dvh w-screen bg-[#121214] text-white flex flex-col overflow-hidden select-none"
     >
-      {/* Minimal Top Bar */}
-      <header className="h-12 px-4 border-b border-white/10 bg-[#18181B]/95 backdrop-blur-md flex items-center justify-between shrink-0 z-20">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Minimal Top Bar (compact in mobile landscape so video gets max height) */}
+      <header className="h-11 sm:h-12 px-3 sm:px-4 border-b border-white/10 bg-[#18181B]/95 backdrop-blur-md flex items-center justify-between shrink-0 z-20">
+        <div className="flex items-center gap-2.5 min-w-0">
           {onExit && (
             <>
               <button
@@ -153,27 +213,67 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
             ) : (
               <Maximize2 className="w-3.5 h-3.5 text-[#F09B68]" />
             )}
-            <span className="hidden sm:inline">{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
+            <span className="hidden sm:inline">
+              {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            </span>
           </button>
         </div>
       </header>
 
-      {/* Main Stage */}
-      <main className="flex-1 min-h-0 p-2 sm:p-4 flex items-center justify-center bg-[#121214]">
+      {/* Main Stage (works seamlessly in both Phone Portrait & Phone Landscape) */}
+      <main
+        ref={stageRef}
+        className="flex-1 min-h-0 w-full flex flex-col items-center justify-center bg-[#121214] p-1 sm:p-3 overflow-hidden"
+      >
         {video.kind === 'gdrive' ? (
-          <div className="w-full h-full flex items-center justify-center">
-            <div className="w-full h-full max-w-[1440px] flex items-center justify-center">
-              <div className="w-full aspect-video max-h-full rounded-xl overflow-hidden border border-white/10 bg-black shadow-2xl">
-                <iframe
-                  src={video.src}
-                  title={video.title}
-                  className="w-full h-full border-0"
-                  allow="autoplay; fullscreen; encrypted-media"
-                  allowFullScreen
-                />
-              </div>
+          <>
+            <div
+              className="rounded-xl overflow-hidden border border-white/10 bg-black shadow-2xl shrink-0"
+              style={
+                boxSize
+                  ? { width: `${boxSize.width}px`, height: `${boxSize.height}px` }
+                  : { width: '100%', aspectRatio: '16 / 9' }
+              }
+            >
+              <iframe
+                src={video.src}
+                title={video.title}
+                className="w-full h-full border-0"
+                allow="autoplay; fullscreen; encrypted-media"
+                allowFullScreen
+              />
             </div>
-          </div>
+
+            {/* Extra mobile portrait helper bar (hidden in landscape & desktop) */}
+            {isPortrait && (
+              <div className="mt-4 px-4 flex flex-col items-center gap-2.5 text-center sm:hidden">
+                <div className="flex items-center gap-1.5 text-xs text-neutral-400">
+                  <Smartphone className="w-3.5 h-3.5 text-[#F09B68] rotate-90" />
+                  <span>Rotate phone for landscape or tap Fullscreen</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={toggleFullscreen}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F09B68] text-[#121214] text-xs font-semibold"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                    <span>Watch Fullscreen</span>
+                  </button>
+                  {video.externalUrl && (
+                    <a
+                      href={video.externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/15 bg-white/[0.05] text-xs font-medium text-white"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-[#F09B68]" />
+                      <span>Drive App</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
         ) : (
           <div className="w-full h-full max-w-[1440px] flex items-center justify-center">
             <video

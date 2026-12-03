@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -13,9 +13,15 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SlideStage — Custom PPTX Presentation Player",
+  title: "Animsted TE — Presentation Player",
   description:
-    "Client-side PowerPoint (.pptx) presentation player preserving slide layout, media, transitions, and OOXML animations.",
+    "Presentation video player optimized for desktop and mobile portrait/landscape viewing.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
