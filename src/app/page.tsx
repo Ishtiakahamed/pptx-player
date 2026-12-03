@@ -9,7 +9,7 @@ import {
 const PRESENTATION_VIDEO: VideoSource = {
   kind: 'gdrive',
   title: 'Animsted TE — Presentation',
-  src: 'https://drive.google.com/file/d/1S73CgPKqHS7Px3d3UYB1P1OrJKEIA69G/preview?autoplay=1',
+  src: 'https://drive.google.com/file/d/1S73CgPKqHS7Px3d3UYB1P1OrJKEIA69G/preview',
   externalUrl:
     'https://drive.google.com/file/d/1S73CgPKqHS7Px3d3UYB1P1OrJKEIA69G/view?usp=sharing',
 };

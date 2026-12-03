@@ -43,6 +43,7 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPortrait, setIsPortrait] = useState(false);
+  const [isFrameLoaded, setIsFrameLoaded] = useState(false);
   const [boxSize, setBoxSize] = useState<{ width: number; height: number } | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -228,16 +229,28 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
         {video.kind === 'gdrive' ? (
           <>
             <div
-              className="rounded-xl overflow-hidden border border-white/10 bg-black shadow-2xl shrink-0"
+              className="relative rounded-xl overflow-hidden border border-white/10 bg-black shadow-2xl shrink-0"
               style={
                 boxSize
                   ? { width: `${boxSize.width}px`, height: `${boxSize.height}px` }
-                  : { width: '100%', aspectRatio: '16 / 9' }
+                  : {
+                      width: 'min(100%, calc((100dvh - 64px) * 16 / 9))',
+                      aspectRatio: '16 / 9',
+                    }
               }
             >
+              {!isFrameLoaded && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#161619] text-neutral-300">
+                  <div className="w-8 h-8 rounded-full border-2 border-white/15 border-t-[#F09B68] animate-spin" />
+                  <span className="text-xs text-neutral-400">
+                    Loading video player...
+                  </span>
+                </div>
+              )}
               <iframe
                 src={video.src}
                 title={video.title}
+                onLoad={() => setIsFrameLoaded(true)}
                 className="w-full h-full border-0"
                 allow="autoplay; fullscreen; encrypted-media"
                 allowFullScreen
