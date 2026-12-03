@@ -22,7 +22,7 @@ export interface VideoSource {
 
 interface VideoPresentationPlayerProps {
   video: VideoSource;
-  onExit: () => void;
+  onExit?: () => void;
 }
 
 function formatTime(sec: number): string {
@@ -109,22 +109,24 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       ref={containerRef}
       className="h-screen w-screen bg-[#121214] text-white flex flex-col overflow-hidden select-none"
     >
-      {/* Top Bar */}
+      {/* Minimal Top Bar */}
       <header className="h-12 px-4 border-b border-white/10 bg-[#18181B]/95 backdrop-blur-md flex items-center justify-between shrink-0 z-20">
         <div className="flex items-center gap-3 min-w-0">
-          <button
-            onClick={onExit}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-neutral-300 hover:text-white hover:bg-white/10 transition-colors"
-          >
-            <LogOut className="w-3.5 h-3.5 text-[#F09B68]" />
-            <span>Exit</span>
-          </button>
-          <div className="h-4 w-px bg-white/10" />
-          <span className="text-xs sm:text-sm font-medium text-neutral-200 truncate">
+          {onExit && (
+            <>
+              <button
+                onClick={onExit}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-neutral-300 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5 text-[#F09B68]" />
+                <span>Exit</span>
+              </button>
+              <div className="h-4 w-px bg-white/10" />
+            </>
+          )}
+          <span className="w-2 h-2 rounded-full bg-[#F09B68] shrink-0" />
+          <span className="text-xs sm:text-sm font-medium text-neutral-100 truncate">
             {video.title}
-          </span>
-          <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-[#F09B68]/15 text-[#F09B68] text-[11px] font-medium">
-            Video Presentation
           </span>
         </div>
 
@@ -137,44 +139,48 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border border-white/10 bg-white/[0.04] hover:bg-white/10 text-neutral-200 transition-colors"
             >
               <ExternalLink className="w-3.5 h-3.5 text-[#F09B68]" />
-              <span className="hidden sm:inline">Open Drive Link</span>
+              <span className="hidden sm:inline">Open in Drive</span>
             </a>
           )}
           <button
             onClick={toggleFullscreen}
-            className="p-2 rounded-lg text-neutral-300 hover:text-white hover:bg-white/10 transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border border-white/10 bg-white/[0.04] hover:bg-white/10 text-neutral-200 transition-colors"
             title="Toggle Fullscreen (F)"
             aria-label="Toggle fullscreen"
           >
             {isFullscreen ? (
-              <Minimize2 className="w-4 h-4 text-[#F09B68]" />
+              <Minimize2 className="w-3.5 h-3.5 text-[#F09B68]" />
             ) : (
-              <Maximize2 className="w-4 h-4" />
+              <Maximize2 className="w-3.5 h-3.5 text-[#F09B68]" />
             )}
+            <span className="hidden sm:inline">{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
           </button>
         </div>
       </header>
 
       {/* Main Stage */}
-      <main className="flex-1 min-h-0 p-2 sm:p-5 flex items-center justify-center bg-black/40">
+      <main className="flex-1 min-h-0 p-2 sm:p-4 flex items-center justify-center bg-[#121214]">
         {video.kind === 'gdrive' ? (
-          <div className="w-full h-full max-w-6xl flex items-center justify-center">
-            <div className="w-full aspect-video max-h-full rounded-xl overflow-hidden border border-white/10 bg-black shadow-2xl">
-              <iframe
-                src={video.src}
-                title={video.title}
-                className="w-full h-full border-0"
-                allow="autoplay; fullscreen; encrypted-media"
-                allowFullScreen
-              />
+          <div className="w-full h-full flex items-center justify-center">
+            <div className="w-full h-full max-w-[1440px] flex items-center justify-center">
+              <div className="w-full aspect-video max-h-full rounded-xl overflow-hidden border border-white/10 bg-black shadow-2xl">
+                <iframe
+                  src={video.src}
+                  title={video.title}
+                  className="w-full h-full border-0"
+                  allow="autoplay; fullscreen; encrypted-media"
+                  allowFullScreen
+                />
+              </div>
             </div>
           </div>
         ) : (
-          <div className="w-full h-full max-w-6xl flex items-center justify-center">
+          <div className="w-full h-full max-w-[1440px] flex items-center justify-center">
             <video
               ref={videoRef}
               src={video.src}
               playsInline
+              autoPlay
               onClick={togglePlay}
               onPlay={() => setIsPlaying(true)}
               onPause={() => setIsPlaying(false)}
