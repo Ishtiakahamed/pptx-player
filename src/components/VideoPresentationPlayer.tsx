@@ -43,7 +43,8 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const [hasStarted, setHasStarted] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [isImmersive, setIsImmersive] = useState(false);
   const [isPortrait, setIsPortrait] = useState(false);
   const [isFrameLoaded, setIsFrameLoaded] = useState(false);
   const [boxSize, setBoxSize] = useState<{ width: number; height: number } | null>(null);
@@ -52,6 +53,8 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
+
+  const isFullscreenActive = isNativeFullscreen || isImmersive;
 
   // Measure stage with ResizeObserver so 16:9 fits perfectly in portrait & landscape
   useEffect(() => {
@@ -65,7 +68,7 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       const portrait = window.innerHeight > window.innerWidth;
       setIsPortrait(portrait);
 
-      const pad = window.innerWidth < 640 ? 8 : 24;
+      const pad = isFullscreenActive ? 0 : window.innerWidth < 640 ? 8 : 24;
       const availW = Math.max(rect.width - pad, 160);
       const availH = Math.max(rect.height - pad, 90);
       const fitW = Math.min(availW, (availH * 16) / 9);
@@ -87,43 +90,81 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       window.removeEventListener('orientationchange', updateLayout);
       window.removeEventListener('resize', updateLayout);
     };
-  }, []);
+  }, [isFullscreenActive]);
 
   const toggleFullscreen = useCallback(async () => {
+    const el = containerRef.current as (HTMLDivElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    }) | null;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+
+    const currentlyNativeFs = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+
+    if (currentlyNativeFs || isImmersive) {
+      setIsImmersive(false);
+      try {
+        if (doc.fullscreenElement) {
+          await doc.exitFullscreen();
+        } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
+      } catch {
+        // Ignore
+      }
+      try {
+        screen.orientation?.unlock?.();
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
+    // Attempt native Fullscreen API first (Android Chrome, Desktop)
     try {
-      if (!document.fullscreenElement) {
-        await containerRef.current?.requestFullscreen();
-        const orientation = screen.orientation as ScreenOrientation & {
-          lock?: (type: string) => Promise<void>;
-        };
-        if (orientation?.lock) {
-          orientation.lock('landscape').catch(() => {});
-        }
+      if (el?.requestFullscreen) {
+        await el.requestFullscreen();
+      } else if (el?.webkitRequestFullscreen) {
+        await el.webkitRequestFullscreen();
       } else {
-        await document.exitFullscreen();
-        if (screen.orientation?.unlock) {
-          screen.orientation.unlock();
-        }
+        // iOS Safari fallback: immersive full-viewport mode
+        setIsImmersive(true);
+        return;
+      }
+
+      const orientation = screen.orientation as ScreenOrientation & {
+        lock?: (type: string) => Promise<void>;
+      };
+      if (orientation?.lock) {
+        orientation.lock('landscape').catch(() => {});
       }
     } catch {
-      // Ignore fullscreen denial on iOS/restricted browsers
+      // Fallback for iPhone / restricted webviews
+      setIsImmersive(true);
     }
-  }, []);
+  }, [isImmersive]);
 
   useEffect(() => {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
     const onFs = () => {
-      const fs = Boolean(document.fullscreenElement);
-      setIsFullscreen(fs);
-      if (!fs && screen.orientation?.unlock) {
+      const fs = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+      setIsNativeFullscreen(fs);
+      if (!fs) {
         try {
-          screen.orientation.unlock();
+          screen.orientation?.unlock?.();
         } catch {
           // Ignore
         }
       }
     };
     document.addEventListener('fullscreenchange', onFs);
-    return () => document.removeEventListener('fullscreenchange', onFs);
+    document.addEventListener('webkitfullscreenchange', onFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs);
+      document.removeEventListener('webkitfullscreenchange', onFs);
+    };
   }, []);
 
   const togglePlay = useCallback(() => {
@@ -151,6 +192,8 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         toggleFullscreen();
+      } else if (e.key === 'Escape' && isImmersive) {
+        setIsImmersive(false);
       } else if (!hasStarted && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault();
         handleStartPresentation();
@@ -169,7 +212,15 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [toggleFullscreen, togglePlay, seekBy, video.kind, hasStarted, handleStartPresentation]);
+  }, [
+    toggleFullscreen,
+    togglePlay,
+    seekBy,
+    video.kind,
+    hasStarted,
+    handleStartPresentation,
+    isImmersive,
+  ]);
 
   const progressPct = duration > 0 ? (currentTime / duration) * 100 : 0;
   const gdrivePlaySrc =
@@ -180,71 +231,91 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
   return (
     <div
       ref={containerRef}
-      className="h-dvh w-screen bg-[#121214] text-white flex flex-col overflow-hidden select-none"
+      className={`${
+        isFullscreenActive
+          ? 'fixed inset-0 z-50 h-dvh w-screen bg-black'
+          : 'h-dvh w-screen bg-[#121214]'
+      } text-white flex flex-col overflow-hidden select-none`}
     >
-      {/* Minimal Top Bar */}
-      <header className="h-11 sm:h-12 px-3 sm:px-4 border-b border-white/10 bg-[#18181B]/95 backdrop-blur-md flex items-center justify-between shrink-0 z-20">
-        <div className="flex items-center gap-2.5 min-w-0">
-          {onExit && (
-            <>
-              <button
-                onClick={onExit}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-neutral-300 hover:text-white hover:bg-white/10 transition-colors"
-              >
-                <LogOut className="w-3.5 h-3.5 text-[#F09B68]" />
-                <span>Exit</span>
-              </button>
-              <div className="h-4 w-px bg-white/10" />
-            </>
-          )}
-          <span className="w-2 h-2 rounded-full bg-[#F09B68] shrink-0" />
-          <span className="text-xs sm:text-sm font-medium text-neutral-100 truncate">
-            {video.title}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {video.externalUrl && (
-            <a
-              href={video.externalUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border border-white/10 bg-white/[0.04] hover:bg-white/10 text-neutral-200 transition-colors"
-            >
-              <ExternalLink className="w-3.5 h-3.5 text-[#F09B68]" />
-              <span className="hidden sm:inline">Open in Drive</span>
-            </a>
-          )}
-          <button
-            onClick={toggleFullscreen}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border border-white/10 bg-white/[0.04] hover:bg-white/10 text-neutral-200 transition-colors"
-            title="Toggle Fullscreen (F)"
-            aria-label="Toggle fullscreen"
-          >
-            {isFullscreen ? (
-              <Minimize2 className="w-3.5 h-3.5 text-[#F09B68]" />
-            ) : (
-              <Maximize2 className="w-3.5 h-3.5 text-[#F09B68]" />
+      {/* Top Bar (hidden during fullscreen to give video 100% screen space) */}
+      {!isFullscreenActive && (
+        <header className="h-11 sm:h-12 px-3 sm:px-4 border-b border-white/10 bg-[#18181B]/95 backdrop-blur-md flex items-center justify-between shrink-0 z-20">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {onExit && (
+              <>
+                <button
+                  onClick={onExit}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-neutral-300 hover:text-white hover:bg-white/10 transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-[#F09B68]" />
+                  <span>Exit</span>
+                </button>
+                <div className="h-4 w-px bg-white/10" />
+              </>
             )}
-            <span className="hidden sm:inline">
-              {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            <span className="w-2 h-2 rounded-full bg-[#F09B68] shrink-0" />
+            <span className="text-xs sm:text-sm font-medium text-neutral-100 truncate">
+              {video.title}
             </span>
-          </button>
-        </div>
-      </header>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {video.externalUrl && (
+              <a
+                href={video.externalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border border-white/10 bg-white/[0.04] hover:bg-white/10 text-neutral-200 transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-[#F09B68]" />
+                <span className="hidden sm:inline">Open in Drive</span>
+              </a>
+            )}
+            <button
+              onClick={toggleFullscreen}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border border-white/10 bg-white/[0.04] hover:bg-white/10 text-neutral-200 transition-colors"
+              title="Toggle Fullscreen (F)"
+              aria-label="Toggle fullscreen"
+            >
+              <Maximize2 className="w-3.5 h-3.5 text-[#F09B68]" />
+              <span className="hidden sm:inline">Fullscreen</span>
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* Floating Exit Fullscreen Pill */}
+      {isFullscreenActive && (
+        <button
+          onClick={toggleFullscreen}
+          className="fixed top-3 right-3 z-50 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 border border-white/20 text-xs font-medium text-white backdrop-blur-md hover:bg-black/90 transition-colors"
+          aria-label="Exit fullscreen"
+        >
+          <Minimize2 className="w-3.5 h-3.5 text-[#F09B68]" />
+          <span>Exit</span>
+        </button>
+      )}
 
       {/* Main Stage */}
       <main
         ref={stageRef}
-        className="flex-1 min-h-0 w-full flex flex-col items-center justify-center bg-[#121214] p-1 sm:p-3 overflow-hidden"
+        className={`flex-1 min-h-0 w-full flex flex-col items-center justify-center overflow-hidden ${
+          isFullscreenActive ? 'bg-black p-0' : 'bg-[#121214] p-1 sm:p-3'
+        }`}
       >
         <div
-          className="relative rounded-xl overflow-hidden border border-white/10 bg-[#161619] shadow-2xl shrink-0"
+          className={`relative overflow-hidden shrink-0 ${
+            isFullscreenActive
+              ? 'bg-black rounded-none border-0'
+              : 'rounded-xl border border-white/10 bg-[#161619] shadow-2xl'
+          }`}
           style={
             boxSize
               ? { width: `${boxSize.width}px`, height: `${boxSize.height}px` }
               : {
-                  width: 'min(100%, calc((100dvh - 64px) * 16 / 9))',
+                  width: isFullscreenActive
+                    ? 'min(100%, calc(100dvh * 16 / 9))'
+                    : 'min(100%, calc((100dvh - 64px) * 16 / 9))',
                   aspectRatio: '16 / 9',
                 }
           }
@@ -255,7 +326,6 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
               onClick={handleStartPresentation}
               className="group absolute inset-0 w-full h-full flex flex-col items-center justify-center p-6 text-center cursor-pointer bg-[#161619] overflow-hidden"
             >
-              {/* Subtle warm glow */}
               <div
                 className="pointer-events-none absolute inset-0 opacity-25 group-hover:opacity-40 transition-opacity duration-300"
                 style={{
@@ -319,8 +389,8 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
           )}
         </div>
 
-        {/* Extra mobile portrait helper bar (hidden in landscape & desktop) */}
-        {isPortrait && (
+        {/* Extra mobile portrait helper bar (hidden in landscape, desktop, and fullscreen) */}
+        {isPortrait && !isFullscreenActive && (
           <div className="mt-4 px-4 flex flex-col items-center gap-2.5 text-center sm:hidden">
             <div className="flex items-center gap-1.5 text-xs text-neutral-400">
               <Smartphone className="w-3.5 h-3.5 text-[#F09B68] rotate-90" />
@@ -360,7 +430,7 @@ export const VideoPresentationPlayer: React.FC<VideoPresentationPlayerProps> = (
       </main>
 
       {/* Bottom Controls for Native Video */}
-      {video.kind === 'native' && hasStarted && (
+      {video.kind === 'native' && hasStarted && !isFullscreenActive && (
         <footer className="border-t border-white/10 bg-[#18181B]/95 backdrop-blur-md shrink-0 z-20">
           <div
             className="w-full h-1.5 bg-white/10 cursor-pointer"
