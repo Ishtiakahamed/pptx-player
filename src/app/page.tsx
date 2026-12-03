@@ -9,9 +9,7 @@ import {
 const PRESENTATION_VIDEO: VideoSource = {
   kind: 'native',
   title: '',
-  src: '/api/video',
-  externalUrl:
-    'https://drive.google.com/file/d/1S73CgPKqHS7Px3d3UYB1P1OrJKEIA69G/view?usp=sharing',
+  src: '/presentation.mp4',
 };
 
 export default function HomePage() {
